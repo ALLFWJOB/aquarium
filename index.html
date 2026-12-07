@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>수족관 관리자</title>
+<meta name="description" content="HANNA 수족관 시계에 수족관을 넣고 빼는 PC 앱">
+<style>
+  :root { --bg: #f2f3f5; --panel: #fff; --text: #15181c; --sub: #5d6670; --line: rgba(15,23,42,.08); --accent: #0c8c88; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1215; --panel: #171b20; --text: #eceff2; --sub: #a2abb5; --line: rgba(255,255,255,.08); --accent: #2ab3ac; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px;
+         background: var(--bg); color: var(--text); font: 15px/1.6 "Pretendard", "Malgun Gothic", system-ui, sans-serif; word-break: keep-all; }
+  main { width: 100%; max-width: 440px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 36px 28px; text-align: center; }
+  .logo { width: 56px; height: 56px; border-radius: 14px; margin: 0 auto 16px; display: grid; place-items: center; background: linear-gradient(150deg, #19b3ad, #0a6f73); }
+  h1 { font-size: 22px; margin: 0 0 6px; letter-spacing: -.4px; }
+  p { margin: 0; color: var(--sub); }
+  .badge { display: inline-block; margin-top: 18px; padding: 4px 12px; border-radius: 12px; font-size: 13px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+</style>
+</head>
+<body>
+<main>
+  <div class="logo" aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24"><path d="M2.5 12c2.6-3.6 7.4-5.1 11.6-3.1L18.6 6v12l-4.5-2.9C9.9 17.1 5.1 15.6 2.5 12z" fill="#fff"/><circle cx="7.2" cy="11.2" r="1" fill="#0b6f6c"/></svg></div>
+  <h1>수족관 관리자</h1>
+  <p>HANNA 수족관 시계에 수족관을 넣고 빼는 PC 앱이<br>이곳에 열릴 예정입니다.</p>
+  <span class="badge">준비 중</span>
+</main>
+</body>
+</html>
