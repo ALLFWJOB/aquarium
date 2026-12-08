@@ -4,28 +4,59 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>수족관 관리자</title>
-<meta name="description" content="HANNA 수족관 시계에 수족관을 넣고 빼는 PC 앱">
-<style>
-  :root { --bg: #f2f3f5; --panel: #fff; --text: #15181c; --sub: #5d6670; --line: rgba(15,23,42,.08); --accent: #0c8c88; color-scheme: light dark; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #0f1215; --panel: #171b20; --text: #eceff2; --sub: #a2abb5; --line: rgba(255,255,255,.08); --accent: #2ab3ac; }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px;
-         background: var(--bg); color: var(--text); font: 15px/1.6 "Pretendard", "Malgun Gothic", system-ui, sans-serif; word-break: keep-all; }
-  main { width: 100%; max-width: 440px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 36px 28px; text-align: center; }
-  .logo { width: 56px; height: 56px; border-radius: 14px; margin: 0 auto 16px; display: grid; place-items: center; background: linear-gradient(150deg, #19b3ad, #0a6f73); }
-  h1 { font-size: 22px; margin: 0 0 6px; letter-spacing: -.4px; }
-  p { margin: 0; color: var(--sub); }
-  .badge { display: inline-block; margin-top: 18px; padding: 4px 12px; border-radius: 12px; font-size: 13px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-</style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0c8c88">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
-<main>
-  <div class="logo" aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24"><path d="M2.5 12c2.6-3.6 7.4-5.1 11.6-3.1L18.6 6v12l-4.5-2.9C9.9 17.1 5.1 15.6 2.5 12z" fill="#fff"/><circle cx="7.2" cy="11.2" r="1" fill="#0b6f6c"/></svg></div>
-  <h1>수족관 관리자</h1>
-  <p>HANNA 수족관 시계에 수족관을 넣고 빼는 PC 앱이<br>이곳에 열릴 예정입니다.</p>
-  <span class="badge">준비 중</span>
+<!-- 수족관 관리자(PC 앱) v1 (2026-12-07): 데모 ui_mockup/pc-app-v1 화면 그대로, 실제 연결(Web Serial, link.js).
+     Chrome/Edge에서 https 또는 http://localhost 로 연다(serve.bat). 보관함은 이 브라우저에 저장(IndexedDB). -->
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2.5 12c2.6-3.6 7.4-5.1 11.6-3.1L18.6 6v12l-4.5-2.9C9.9 17.1 5.1 15.6 2.5 12z" fill="#fff"/><circle cx="7.2" cy="11.2" r="1" fill="#0b6f6c"/></svg></span>
+    <span class="brand-t"><b>수족관 관리자</b><small>HANNA AQUARIUM CLOCK</small></span>
+  </div>
+  <div class="top-right"><button class="btn tint" id="installBtn" hidden title="바탕화면에 아이콘을 만들어 앱처럼 엽니다"><svg class="ic" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>앱 설치</button><span id="conn"></span><button class="iconbtn" id="themeBtn" title="어둡게 보기"></button></div>
+</header>
+
+<main class="app" id="app">
+  <section class="lib" id="lib">
+    <div class="lib-head">
+      <div>
+        <h1>보관함</h1>
+        <p class="sub" id="libSum"></p>
+      </div>
+      <div class="lib-tools">
+        <label class="search"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="q" type="search" placeholder="이름 찾기" autocomplete="off"></label>
+        <div class="seg" id="sort">
+          <button data-sort="recent" class="on">최근</button><button data-sort="name">이름</button><button data-sort="size">크기</button>
+        </div>
+        <button class="btn" id="addBtn"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>수족관 추가</button>
+        <input type="file" id="file" accept=".aqua" multiple hidden>
+      </div>
+    </div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <aside class="dev" id="dev">
+    <div class="dev-a">
+      <div class="dev-title" id="devTitle"></div>
+      <div class="bezel"><div class="lcdbox" id="lcdbox"></div></div>
+      <div id="devHead"></div>
+    </div>
+    <div class="dev-b" id="devBody"></div>
+  </aside>
 </main>
+
+<div class="dock" id="dock"></div>
+<div id="layer"></div>
+<div id="toasts"></div>
+<div class="dropov" id="dropov"><div class="dropov-in">
+  <svg class="ic" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 19h14"/></svg>
+  <b>놓으면 보관함에 추가합니다</b><span>수족관 파일(.aqua)</span>
+</div></div>
+<script type="module" src="app.js"></script>
 </body>
 </html>
