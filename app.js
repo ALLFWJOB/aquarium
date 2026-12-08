@@ -240,10 +240,12 @@ function lcdOverlay(kind, a = {}) {
     const p = a.pct ?? 0;
     if (p >= 100 || a.verify) { lcdOverlay(on() ? 'link' : 'none'); return; }   // 다 받으면 바로 '연결됨'으로(기기와 같게)
     let el = $('.rx:not(.lk)', ov);
-    if (!el) { ov.innerHTML = `<div class="rx"><svg class="spin" viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="none" stroke="rgba(255,255,255,.27)" stroke-width="4"/><circle cx="20" cy="20" r="18" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(2 * Math.PI * 18 * 220 / 360).toFixed(1)} 200"/></svg><b></b><span></span></div>`; el = $('.rx', ov); }
+    if (!el) { ov.innerHTML = `<div class="rx"><svg class="spin" viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="none" stroke="rgba(255,255,255,.27)" stroke-width="4"/><circle cx="20" cy="20" r="18" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(2 * Math.PI * 18 * 220 / 360).toFixed(1)} 200"/></svg><b></b><span class="tx"><span class="st"></span> <span class="n"></span>%</span></div>`; el = $('.rx:not(.lk)', ov); }
     const nm = a.name || '';
-    $('b', el).textContent = nm; $('b', el).hidden = !nm; el.classList.toggle('named', !!nm);
-    $('span', el).textContent = `${nm ? '' : '수족관 '}${a.verify ? '확인 중' : `받는 중 ${Math.floor(p)}%`}`;
+    $('b', el).textContent = nm; $('b', el).hidden = !nm;
+    // 받는 중 / 숫자(세 자리 폭, 오른쪽 맞춤) / % — 숫자가 바뀌어도 %는 같은 자리(기기와 같게)
+    $('.st', el).textContent = `${nm ? '' : '수족관 '}받는 중`;
+    $('.n', el).textContent = Math.floor(p);
   } else if (kind === 'link') {
     // PC와 연결된 동안 계속(기기 pc_link_ui.c, 데모 link-indicator-v1 B)
     if (!$('.rx.lk', ov)) ov.innerHTML = `<div class="rx lk">${TOP_IC.pc}<span>PC와 연결됨</span></div>`;

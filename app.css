@@ -274,14 +274,14 @@ button { font: inherit; color: inherit; }
 .lcd .bigring { width: 64px; height: 64px; border-radius: 50%; border: 5px solid rgba(255,255,255,.2); border-top-color: #fff; animation: rot 1s linear infinite; }
 /* 받는 중 알약(기기 pc_link_ui.c와 같게, 2026-12-08): 짙은 청록 바탕으로 수족관 위에서 바로 보이게 */
 .lcd .rx {
-  position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); height: 74px; padding: 0 32px 0 20px; border-radius: 37px;
+  position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); height: 74px; padding: 0 19px 0 20px; border-radius: 37px;
   display: flex; align-items: center; gap: 16px; font-size: 28px; font-weight: 600; white-space: nowrap;
   background: rgba(14,116,144,.78); box-shadow: inset 0 0 0 2px rgba(103,232,249,.45);
 }
 .lcd .rx .spin { width: 40px; height: 40px; flex: none; animation: rot 1.4s linear infinite; }
 .lcd .rx b { font-weight: 600; color: #fff; }
-.lcd .rx span { width: 9.6em; text-align: left; color: #cffafe; font-variant-numeric: tabular-nums; }   /* 폭 고정·왼쪽 정렬: % 숫자가 바뀌어도 흔들리지 않게(기기와 같게) */
-.lcd .rx.named span { width: 6.3em; }
+.lcd .rx .tx { color: #cffafe; }
+.lcd .rx .n { display: inline-block; width: 1.75em; text-align: right; }   /* 숫자 칸(세 자리) 오른쪽 맞춤: %는 늘 같은 자리(기기와 같게) */
 .lcd .rx.lk { padding-left: 22px; }
 .lcd .rx.lk svg { width: 38px; height: 38px; flex: none; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .lcd .rx.lk span { width: auto; color: #fff; }
