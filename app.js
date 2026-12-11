@@ -44,11 +44,13 @@ const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden=
 const BASE_IDS = ['planted', 'reef', 'koi', 'clear'];   // 처음 열면 보관함에 넣는 수족관(2026-12-08: 버섯도)
 /*
  * 기본 수족관 새 판(2026-12-11): 보관함은 기본 수족관을 처음 열 때 한 번만 받아 두므로, 켤 때마다 base/index.json(판 표,
- * tools/base_notes.json)을 읽어 보관함의 것이 예전 판이면 새로 받는다. 바뀐 카드에는 '새로워짐' + 바뀐 것 한 줄을
- * 단말기로 보내거나 14일이 지날 때까지 보인다. 판이 없는 예전 기록은 처음 배포 판(BASE_REV0)으로 본다.
- * 단말기에 있는 것이 보관함과 크기가 다르면(기기가 세는 방식 그대로) '단말기에 예전 판' + '새 판으로 바꾸기'(지우고 보냄).
+ * tools/base_notes.json)을 읽어 보관함의 것이 예전 판이면 새로 받는다. 판이 없는 예전 기록은 처음 배포 판(BASE_REV0)으로 본다.
+ * '새로워짐' + 바뀐 것 한 줄 = 단말기 것보다 새 판(사용자 2026-12-11):
+ *   - 연결 전: 새로 받은 뒤 아직 단말기와 맞춰 보지 않은 것(PREF baseNew).
+ *   - 연결되면 단말기 정보를 읽을 때 맞춰 봄(baseNew를 비움): 단말기에 있는 것이 보관함과 크기가 다르면(기기 dir_bytes와 같은 셈)
+ *     '새로워짐' + '단말기에 예전 판' + '새 판으로 바꾸기'(지우고 보냄), 같으면 표시 없음. 그 뒤 실행에서는 예전 판 단말기가 연결될 때만 나옴.
  */
-const BASE_REV0 = '2026-12-08', NEW_DAYS = 14;
+const BASE_REV0 = '2026-12-08';
 const MAX_SLOTS = 4;
 const THEME_RULE = 3 * MB;          // 한 수족관 3MB까지(THEME_PACKAGE.md 0.4). 기본 수족관은 예외(수초 수조 3.5MB, 줄일 예정)
 const THEME_HARD = 6 * MB;          // 단말기가 받는 최대
@@ -151,8 +153,9 @@ async function loadLib() {
 async function baseIndex() {
   try {
     const r = await fetch('base/index.json', { cache: 'no-store' });
-    return r.ok ? (await r.json()).items || null : null;
-  } catch (e) { return null; }
+    S.baseIdx = r.ok ? (await r.json()).items || null : null;
+  } catch (e) { S.baseIdx = null; }
+  return S.baseIdx;
 }
 async function addBase(ids, quiet) {
   let n = 0;
@@ -197,10 +200,14 @@ async function updateBase() {
   if (n) PREF.set('baseNew', news);
   return n;
 }
-// '새로워짐' 표시(보내거나 14일 지나면 없어짐)
+// '새로워짐' 표시: 연결되어 있으면 단말기에 예전 판이 있을 때만, 아니면 새로 받은 뒤 아직 단말기와 맞춰 보지 않은 것
 function newOf(id) {
-  const m = PREF.get('baseNew', {})[id];
-  return m && Date.now() - m.at < NEW_DAYS * 864e5 ? m : null;
+  const t = S.lib.get(id);
+  if (!t || !t.base) return null;
+  const m = PREF.get('baseNew', {})[id], ix = S.baseIdx && S.baseIdx[id];
+  const note = ix && ix.rev === t.rev ? ix.note || '' : m ? m.note : '';
+  if (on()) return devOld(id) ? { rev: t.rev, note } : null;
+  return m ? { rev: t.rev, note } : null;
 }
 function clearNew(id) {
   const m = PREF.get('baseNew', {});
@@ -633,6 +640,7 @@ async function refreshDev() {
   const info = await link.info();
   S.dev.themes = info.themes.filter(t => t.shown !== false);
   S.dev.cur = info.current; S.dev.free = info.fs_free; S.dev.settings = info.settings;
+  if (Object.keys(PREF.get('baseNew', {})).length) PREF.set('baseNew', {});    // 단말기와 맞춰 봄: 이제 '새로워짐'은 단말기 판으로만
   for (const t of S.dev.themes) {
     if (!S.lib.has(t.theme) && !S.devImg.has(t.theme)) {
       try { const c = await link.card(t.theme); S.devImg.set(t.theme, await cardUrl(c.data, c.w, c.h)); } catch (e) { S.devImg.set(t.theme, ''); }
