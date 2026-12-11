@@ -145,6 +145,14 @@ button { font: inherit; color: inherit; }
 .cname { font-size: 16px; font-weight: 600; letter-spacing: -.2px; display: flex; align-items: center; gap: 7px; }
 .cdot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .cmeta { font-size: 13px; color: var(--sub); margin-top: 2px; }
+/* 기본 수족관 새 판(2026-12-11): 그림 왼쪽 위 '새로워짐' + 바뀐 것 한 줄 */
+.newpill { position: absolute; left: 10px; top: 10px; display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px;
+  background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 700; letter-spacing: -.1px; box-shadow: 0 2px 8px rgba(0,0,0,.22); }
+.newpill.in { position: static; box-shadow: none; flex: none; }
+.cnote { margin-top: 6px; font-size: 13px; line-height: 1.45; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.cnote b, .dt-new b { color: var(--accent); font-weight: 600; margin-right: 6px; }
+.dt-title p.dt-new { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--text); }
+.dt-new b { margin-right: 0; }
 .cstat { margin-top: 10px; min-height: 22px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .cstat:empty { display: none; }
 .badge { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }

@@ -42,6 +42,13 @@ const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden=
 
 /* ── 규칙 ─────────────────────────────────────────────── */
 const BASE_IDS = ['planted', 'reef', 'koi', 'clear'];   // 처음 열면 보관함에 넣는 수족관(2026-12-08: 버섯도)
+/*
+ * 기본 수족관 새 판(2026-12-11): 보관함은 기본 수족관을 처음 열 때 한 번만 받아 두므로, 켤 때마다 base/index.json(판 표,
+ * tools/base_notes.json)을 읽어 보관함의 것이 예전 판이면 새로 받는다. 바뀐 카드에는 '새로워짐' + 바뀐 것 한 줄을
+ * 단말기로 보내거나 14일이 지날 때까지 보인다. 판이 없는 예전 기록은 처음 배포 판(BASE_REV0)으로 본다.
+ * 단말기에 있는 것이 보관함과 크기가 다르면(기기가 세는 방식 그대로) '단말기에 예전 판' + '새 판으로 바꾸기'(지우고 보냄).
+ */
+const BASE_REV0 = '2026-12-08', NEW_DAYS = 14;
 const MAX_SLOTS = 4;
 const THEME_RULE = 3 * MB;          // 한 수족관 3MB까지(THEME_PACKAGE.md 0.4). 기본 수족관은 예외(수초 수조 3.5MB, 줄일 예정)
 const THEME_HARD = 6 * MB;          // 단말기가 받는 최대
@@ -124,7 +131,7 @@ async function entryOf(rec) {
   const t = pkg.theme, cardFile = pkg.files.find(f => f.path === (t.card || 'card.argb.z'));
   return {
     id: pkg.id, name: t.name, desc: t.desc || '', engine: t.engine, min_fw: t.min_fw || '', bytes: bytesOf(pkg), nfiles: pkg.files.length,
-    file: rec.file, added: rec.added, base: pkg.base, pkg,
+    file: rec.file, added: rec.added, base: pkg.base, pkg, rev: rec.rev || BASE_REV0,
     img: pkg.preview ? URL.createObjectURL(new Blob([pkg.preview], { type: 'image/jpeg' })) : '',
     card: cardFile ? await cardUrl(cardFile.data) : '',
   };
@@ -140,14 +147,23 @@ async function loadLib() {
     if (ok) PREF.set('baseInit', true);
   }
 }
+// 기본 수족관 판 표(없거나 못 읽으면 null: 오프라인이면 새 판 확인을 건너뜀)
+async function baseIndex() {
+  try {
+    const r = await fetch('base/index.json', { cache: 'no-store' });
+    return r.ok ? (await r.json()).items || null : null;
+  } catch (e) { return null; }
+}
 async function addBase(ids, quiet) {
   let n = 0;
+  const idx = await baseIndex();
   for (const id of ids) {
     if (S.lib.has(id)) continue;
     try {
       const r = await fetch(`base/${id}.aqua`);
       if (!r.ok) throw new Error(r.status);
-      const rec = { id, file: `${id}.aqua`, added: Date.now() - 1000 * (BASE_IDS.length - BASE_IDS.indexOf(id)), data: await r.arrayBuffer() };
+      const rec = { id, file: `${id}.aqua`, added: Date.now() - 1000 * (BASE_IDS.length - BASE_IDS.indexOf(id)), rev: idx?.[id]?.rev || BASE_REV0,
+        data: await r.arrayBuffer() };
       S.lib.set(id, await entryOf(rec)); await DB.put(rec); n++;
     } catch (e) {
       if (!quiet) toast('기본 수족관 파일을 불러오지 못했습니다. 앱을 인터넷 주소(또는 serve.bat)로 열어 주세요.', 'err');
@@ -156,6 +172,47 @@ async function addBase(ids, quiet) {
   }
   PREF.set('removedBase', PREF.get('removedBase', []).filter(x => !ids.includes(x)));
   return n >= 0;
+}
+
+// 보관함의 기본 수족관이 예전 판이면 새로 받는다(넣은 날·자리는 그대로). 바뀐 수 돌려줌
+async function updateBase() {
+  const idx = await baseIndex();
+  if (!idx) return 0;
+  const news = PREF.get('baseNew', {});
+  let n = 0;
+  for (const id of BASE_IDS) {
+    const t = S.lib.get(id), nr = idx[id];
+    if (!t || !t.base || !nr || !(nr.rev > t.rev)) continue;
+    try {
+      const r = await fetch(`base/${id}.aqua`, { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      const rec = { id, file: t.file, added: t.added, rev: nr.rev, data: await r.arrayBuffer() };
+      const e = await entryOf(rec);
+      if (e.id !== id) throw new Error('id');
+      S.lib.set(id, e); await DB.put(rec);
+      news[id] = { rev: nr.rev, note: nr.note || '', at: Date.now() };
+      n++;
+    } catch (e) { console.warn('base update failed', id, e); }
+  }
+  if (n) PREF.set('baseNew', news);
+  return n;
+}
+// '새로워짐' 표시(보내거나 14일 지나면 없어짐)
+function newOf(id) {
+  const m = PREF.get('baseNew', {})[id];
+  return m && Date.now() - m.at < NEW_DAYS * 864e5 ? m : null;
+}
+function clearNew(id) {
+  const m = PREF.get('baseNew', {});
+  if (m[id]) { delete m[id]; PREF.set('baseNew', m); }
+}
+const revDay = rev => { const d = rev.split('-'); return `${+d[1]}월 ${+d[2]}일`; };
+// 단말기가 세는 수족관 크기(pc_link_core.c dir_bytes: 폴더 한 블록 + 파일마다 블록 단위)
+const devBytesOf = t => BLOCK + t.pkg.files.reduce((a, f) => a + Math.ceil(f.size / BLOCK) * BLOCK, 0);
+// 단말기에 있는 것이 보관함의 기본 수족관과 다른 판(보관함은 늘 새 판으로 맞춰 둠)
+function devOld(id) {
+  const t = S.lib.get(id), d = devTheme(id);
+  return !!(on() && t && t.base && d && d.bytes !== devBytesOf(t));
 }
 
 /* ── 단말기 화면 흉내(1024x600 그대로 만들고 줄임) ───────── */
@@ -286,6 +343,7 @@ function cardStatus(id) {
     return `<span class="badge prog"><span class="spin"></span><span data-jtext>${jobText()}</span></span>`;
   }
   if (!on()) return '';
+  if (devOld(id)) return `<span class="badge warn">${ic('refresh')}단말기에 예전 판</span>`;
   if (slots().includes(id)) return `<span class="badge on">${ic('check')}단말기에 있음${S.dev.cur === id ? ' · 지금 화면' : ''}</span>`;
   const f = fitOf(id), fw = fwShort(id) ? `<span class="badge warn">업데이트 필요</span>` : '';
   if (f.ok) return `<span class="badge can">${ic('up')}단말기에 넣을 수 있음</span>${fw}`;
@@ -293,6 +351,7 @@ function cardStatus(id) {
 }
 function cardAction(id) {
   if (!on() || (S.job && S.job.id === id)) return '';
+  if (devOld(id)) return `<button class="btn sm glass" data-act="update" data-id="${id}">${ic('refresh')}새 판으로 바꾸기</button>`;
   if (slots().includes(id)) return S.dev.cur === id ? '' : `<button class="btn sm glass" data-act="view" data-id="${id}">${ic('play')}지금 보기</button>`;
   return `<button class="btn sm glass" data-act="send" data-id="${id}">${ic('up')}단말기로 보내기</button>`;
 }
@@ -306,11 +365,12 @@ function renderLib() {
   if (S.sort === 'recent') list.sort((a, b) => b.added - a.added);
   if (S.sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   if (S.sort === 'size') list.sort((a, b) => b.bytes - a.bytes);
-  $('#grid').innerHTML = list.map(t => `<article class="card" draggable="true" data-id="${t.id}" tabindex="0">
-      <div class="thumb">${t.img || t.card ? `<img src="${t.img || t.card}" alt="" draggable="false">` : ''}<div class="thumb-act">${cardAction(t.id)}</div></div>
+  $('#grid').innerHTML = list.map(t => { const nw = newOf(t.id); return `<article class="card" draggable="true" data-id="${t.id}" tabindex="0">
+      <div class="thumb">${t.img || t.card ? `<img src="${t.img || t.card}" alt="" draggable="false">` : ''}${nw ? '<span class="newpill">새로워짐</span>' : ''}<div class="thumb-act">${cardAction(t.id)}</div></div>
       <div class="cbody"><div class="cname">${esc(t.name)}${t.base ? '<span class="tag base">기본</span>' : ''}</div>
       <div class="cmeta num">${mb(t.bytes)} · ${VIEW[VIEW_OF[t.engine]] || ''}</div>
-      <div class="cstat">${cardStatus(t.id)}</div></div></article>`).join('') +
+      ${nw && nw.note ? `<div class="cnote" title="${esc(nw.note)}"><b>${revDay(nw.rev)}</b>${esc(nw.note)}</div>` : ''}
+      <div class="cstat">${cardStatus(t.id)}</div></div></article>`; }).join('') +
     (S.q && !list.length ? `<div class="empty-note">‘${esc(S.q)}’ 이름의 수족관이 없습니다.</div>` : '') +
     `<div class="addtile" data-act="add">${ic('down')}<b>수족관 파일을 여기에 놓기</b><span>.aqua 파일을 끌어다 놓거나 눌러서 고르세요</span></div>` +
     (miss.length ? `<div class="addtile" data-act="restore">${ic('refresh')}<b>기본 수족관 되살리기</b><span>${miss.map(k => ({ planted: '수초 수조', reef: '산호초 바다', koi: '비단잉어 연못', clear: '맑은 수초 수조' })[k]).join(' · ')}</span></div>` : '');
@@ -461,13 +521,14 @@ function openDetail(id) {
   const c = COMMON[t.engine] || COMMON.planted;
   let act;
   if (!o) act = `<button class="btn" data-act="connect">${ic('usb')}단말기 연결</button>`;
+  else if (devOld(id)) act = `<span class="badge warn">${ic('refresh')}단말기에 예전 판</span><button class="btn primary" data-act="update" data-id="${id}">${ic('refresh')}새 판으로 바꾸기</button>`;
   else if (inDev) act = S.dev.cur === id ? `<span class="badge on">${ic('check')}단말기에 있음 · 지금 화면</span>`
     : `<span class="badge on">${ic('check')}단말기에 있음</span><button class="btn primary" data-act="view" data-id="${id}">${ic('play')}지금 보기</button>`;
   else act = `<button class="btn primary" data-act="send" data-id="${id}">${ic('up')}단말기로 보내기</button>`;
-  const added = new Date(t.added);
+  const added = new Date(t.added), nw = newOf(id);
   openSheet(`
     <div class="dt-prev"><div class="lcdbox" id="dtLcd"></div></div>
-    <div class="dt-title"><div><h2>${esc(t.name)}</h2><p>${esc(t.desc)}</p></div><div class="dt-actions">${act}<button class="iconbtn" data-act="close" title="닫기">${ic('x')}</button></div></div>
+    <div class="dt-title"><div><h2>${esc(t.name)}</h2><p>${esc(t.desc)}</p>${nw && nw.note ? `<p class="dt-new"><span class="newpill in">새로워짐</span><b>${revDay(nw.rev)}</b>${esc(nw.note)}</p>` : ''}</div><div class="dt-actions">${act}<button class="iconbtn" data-act="close" title="닫기">${ic('x')}</button></div></div>
     <div class="dt-main">
       <div>
         <div class="dt-sec"><h3>모든 수족관에 있는 볼거리</h3>
@@ -513,26 +574,28 @@ function askSend(id) {
   openPrep(id, full, short);
 }
 // 자리가 모자라면 지울 수족관을 사용자가 직접 고른다(미리 체크하지 않음, 모자란 양만 알림)
-function openPrep(id, full, short) {
-  const t = S.lib.get(id), sel = new Set();
-  const why = full ? `단말기의 ${MAX_SLOTS}칸이 모두 찼습니다` : `${mb(needOf(t) - RESERVE)}가 필요한데 ${mb(Math.max(0, devFree() - RESERVE))}만 남아 있습니다`;
+// replace(새 판으로 바꾸기): 그 수족관의 예전 판은 늘 지우고(고르기에서 빠짐), 그만큼 자리를 더해 센다
+function openPrep(id, full, short, replace) {
+  const t = S.lib.get(id), sel = new Set(), own = replace ? devTheme(id).bytes : 0;
+  const why = full ? `단말기의 ${MAX_SLOTS}칸이 모두 찼습니다`
+    : `${mb(needOf(t) - RESERVE)}가 필요한데 ${replace ? '예전 판을 지워도 ' : ''}${mb(Math.max(0, devFree() + own - RESERVE))}만 남습니다`;
   const sh = openSheet(`
     <div class="sh-head"><span class="sh-icon warn">${ic('alert')}</span>
       <div><h2>${full ? '단말기 칸이 다 찼습니다' : '단말기에 자리가 모자랍니다'}</h2>
-      <p>${q(t.name, '을/를')} 보내려면: ${why}.</p></div></div>
+      <p>${q(t.name, '을/를')} ${replace ? '새 판으로 바꾸려면' : '보내려면'}: ${why}.</p></div></div>
     <div class="sh-body"><div class="box"><h4>${ic('trash')}단말기에서 지울 수족관</h4>
         <p>지울 것을 골라 주세요. 보관함에 있는 수족관은 언제든 다시 보낼 수 있습니다.</p>
         <div class="pick" id="pick"></div><div class="minibar" id="pmini"></div><div class="tally" id="tally"></div></div></div>
     <div class="sh-foot"><button class="btn" data-act="close">취소</button><button class="btn primary" id="go"></button></div>`, 'mid');
   const area = storageBar().area;
   const draw = () => {
-    const themes = S.dev.themes;
+    const themes = S.dev.themes.filter(d => !replace || d.theme !== id);
     $('#pick', sh).innerHTML = themes.map(d => `<label class="${sel.has(d.theme) ? 'on' : ''}">
       <input type="checkbox" value="${d.theme}" ${sel.has(d.theme) ? 'checked' : ''}>
       ${imgOf(d.theme) ? `<img src="${imgOf(d.theme)}" alt="">` : '<span class="pimg"></span>'}<span class="pn">${esc(d.name)}${S.dev.cur === d.theme ? '<span class="tag cur">지금 화면</span>' : ''}${S.lib.has(d.theme) ? '' : '<span class="tag">보관함에 없음</span>'}</span>
       <span class="ps">${mb(d.bytes)}</span></label>`).join('');
-    const gain = themes.filter(d => sel.has(d.theme)).reduce((a, d) => a + d.bytes, 0), after = devFree() + gain;
-    const slotsOk = themes.length - sel.size < MAX_SLOTS, spaceOk = after >= needOf(t), keepOne = sel.size < themes.length;
+    const gain = themes.filter(d => sel.has(d.theme)).reduce((a, d) => a + d.bytes, 0), after = devFree() + own + gain;
+    const slotsOk = replace || themes.length - sel.size < MAX_SLOTS, spaceOk = after >= needOf(t), keepOne = sel.size < themes.length;
     const ok = slotsOk && spaceOk && keepOne;
     $('#pmini', sh).innerHTML = themes.filter(d => !sel.has(d.theme)).map(d => `<i style="width:${d.bytes / area * 100}%;background:${colorOf(d.theme)}"></i>`).join('') +
       `<i style="width:${Math.min(t.bytes, after) / area * 100}%;background:${colorOf(id)};opacity:${ok ? 1 : .35}"></i>`;
@@ -541,11 +604,11 @@ function openPrep(id, full, short) {
       (ok ? `<span class="okc">${ic('check')}보낼 수 있음</span>` : `<span class="noc">${!keepOne ? '하나는 남겨야 합니다' : !slotsOk ? '칸을 하나 비워야 합니다' : `${mb(needOf(t) - after)} 더 비워야 합니다`}</span>`) +
       (sel.has(S.dev.cur) && alt ? `<div style="flex-basis:100%;margin-top:8px;font-size:12px;color:var(--sub)">지금 화면의 수족관을 지우면 먼저 ${q(alt.name, '으로/로')} 바꾼 뒤 지웁니다.</div>` : '');
     $('#go', sh).disabled = !ok;
-    $('#go', sh).textContent = !sel.size ? '지울 수족관을 골라 주세요' : `${sel.size}개 지우고 보내기`;
+    $('#go', sh).textContent = !sel.size ? '지울 수족관을 골라 주세요' : `${sel.size}개 지우고 ${replace ? '새 판으로 바꾸기' : '보내기'}`;
   };
   draw();
   sh.addEventListener('change', e => { if (e.target.type === 'checkbox') { e.target.checked ? sel.add(e.target.value) : sel.delete(e.target.value); draw(); } });
-  $('#go', sh).onclick = () => { closeSheet(); runSend(id, [...sel]); };
+  $('#go', sh).onclick = () => { closeSheet(); replace ? runReplace(id, [...sel]) : runSend(id, [...sel]); };
 }
 // 문제가 없어도 보내기 전에 한 번 확인(2026-12-07 사용자)
 function openConfirm(id) {
@@ -608,10 +671,10 @@ async function runDelete(id, quiet) {
     return false;
   }
 }
-async function runSend(id, deletes) {
+async function runSend(id, deletes, quiet) {
   const t = S.lib.get(id);
   S.pendingDel = deletes;
-  for (const d of deletes) { if (!await runDelete(d, true)) { S.pendingDel = null; return; } }
+  for (const d of deletes) { if (!await runDelete(d, true)) { S.pendingDel = null; return false; } }
   S.pendingDel = null;
   const total = t.bytes;
   S.job = { kind: 'theme', id, stage: 'send', pct: 0, total, sent: 0, rate: 0 }; renderAll(); renderProg();
@@ -629,15 +692,55 @@ async function runSend(id, deletes) {
       if (sent === total) { j.stage = 'verify'; renderAll(); lcdOverlay('link'); }
     }, label);
     await refreshDev();
-    S.job = null; renderAll();
-    toast(`${q(t.name, '이/가')} 단말기에 들어갔습니다.`, 'ok', ['지금 보기', () => askView(id)]);
+    S.job = null; clearNew(id); renderAll();
+    if (!quiet) toast(`${q(t.name, '이/가')} 단말기에 들어갔습니다.`, 'ok', ['지금 보기', () => askView(id)]);
+    return true;
   } catch (e) {
     console.warn('send failed', e);
     j.stage = 'error'; j.err = e.code === 'disconnected' || e.code === 'timeout' ? '연결이 끊겨 보내지 못했습니다. 받던 파일은 단말기가 버립니다.' : errText(e);
     renderAll();
     if (on()) { lcdOverlay('link'); try { await refreshDev(); renderAll(); } catch (e2) { /* 끊김 */ } }
-    toast(`보내지 못했습니다: ${errText(e)}. 단말기에 있던 수족관은 그대로입니다.`, 'err');
+    toast(`보내지 못했습니다: ${errText(e)}. ${deletes.includes(id) ? '예전 판은 지워졌으니 다시 보내 주세요.' : '단말기에 있던 수족관은 그대로입니다.'}`, 'err');
+    return false;
   }
+}
+
+/*
+ * 새 판으로 바꾸기(2026-12-11): 단말기는 같은 이름의 수족관을 덮어쓰지 않으므로 예전 판을 지우고(지금 화면이면 다른 것으로 바꾼 뒤) 새 판을 보낸다.
+ * 지금 화면이었으면 다 받은 뒤 다시 그 수족관으로.
+ */
+function askUpdate(id) {
+  if (!on()) { connectFlow(); return; }
+  if (busy()) { toast('지금 단말기와 주고받는 중입니다. 끝난 뒤에 다시 눌러 주세요.', 'info'); return; }
+  if (S.job && S.job.stage === 'error') S.job = null;
+  const t = S.lib.get(id), d = devTheme(id);
+  if (!t || !d) return;
+  if (fwShort(id)) { askSend(id); return; }        // 소프트웨어 업데이트 안내(보내기와 같은 창)
+  if (S.dev.themes.length < 2) {
+    toast('단말기에 수족관이 이것 하나라 바꿀 수 없습니다. 다른 수족관을 먼저 넣은 뒤 다시 눌러 주세요.', 'info'); return;
+  }
+  if (needOf(t) > devFree() + d.bytes) { openPrep(id, false, true, true); return; }
+  const nw = newOf(id), cur = S.dev.cur === id, secs = Math.ceil(t.bytes / (300 * 1024)) + 4;
+  const sh = openSheet(`
+    <div class="sh-head"><span class="sh-icon">${ic('refresh')}</span>
+      <div><h2>${q(t.name, '을/를')} 새 판으로 바꿀까요?</h2>
+      <p>단말기의 예전 판을 지우고 새 판을 보냅니다.${cur ? ' 지금 화면이라 잠깐 다른 수족관으로 바꿨다가, 다 받으면 다시 돌아옵니다.' : ''}</p></div></div>
+    <div class="sh-body"><div class="cf">
+      ${t.img || t.card ? `<img src="${t.img || t.card}" alt="">` : ''}
+      <div class="facts">
+        ${nw && nw.note ? `<div><span class="fk">바뀐 것</span><span class="fv">${esc(nw.note)}</span></div>` : ''}
+        <div><span class="fk">크기</span><span class="fv">${mb(d.bytes)} → ${mb(t.bytes)}</span></div>
+        <div><span class="fk">걸리는 시간</span><span class="fv">약 ${secs}초</span></div>
+      </div></div></div>
+    <div class="sh-foot"><button class="btn" data-act="close">취소</button><button class="btn primary" id="go">${ic('refresh')}바꾸기</button></div>`, 'mid');
+  $('#go', sh).onclick = () => { closeSheet(); runReplace(id, []); };
+}
+// others: 자리가 모자라 같이 지울 다른 수족관
+async function runReplace(id, others) {
+  const t = S.lib.get(id), cur = S.dev.cur === id;
+  if (!await runSend(id, [...others, id], true)) return;
+  if (cur) await askView(id);
+  toast(`${q(t.name, '이/가')} 새 판으로 바뀌었습니다.`, 'ok', cur ? null : ['지금 보기', () => askView(id)]);
 }
 /*
  * 받는 수족관 이름 그림(단말기 화면 아래 알약용, 2026-12-08): 흰 글자 투명도(A8) → zlib → base64.
@@ -1027,6 +1130,7 @@ document.addEventListener('click', e => {
       case 'disconnect': disconnect(); break;
       case 'send': closeSheet(); askSend(id); break;
       case 'view': askView(id); break;
+      case 'update': closeSheet(); askUpdate(id); break;
       case 'del': askDelete(id); break;
       case 'close': closeSheet(); break;
       case 'add': $('#file').click(); break;
@@ -1107,9 +1211,13 @@ renderAll();
 (async () => {
   try { await DB.open(); await loadLib(); } catch (e) { console.error(e); toast('보관함을 열지 못했습니다(브라우저 저장 공간).', 'err'); }
   renderAll();
+  try {
+    const n = await updateBase();
+    if (n) { renderAll(); toast(`기본 수족관 ${n}개가 새 판으로 바뀌었습니다. 카드의 ‘새로워짐’을 보세요.`, 'ok'); }
+  } catch (e) { console.warn('base update', e); }
   await claim();
   await autoConnect();
 })();
 // 시험용(개발자 도구): window.aq.link.info() 등
-window.aq = { S, get link() { return link; }, connectSheet, nameLabel };
+window.aq = { S, get link() { return link; }, connectSheet, nameLabel, updateBase, DB, PREF };
 void LinkError;
