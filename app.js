@@ -169,7 +169,7 @@ async function addBase(ids, quiet) {
         data: await r.arrayBuffer() };
       S.lib.set(id, await entryOf(rec)); await DB.put(rec); n++;
     } catch (e) {
-      if (!quiet) toast('기본 수족관 파일을 불러오지 못했습니다. 앱을 인터넷 주소(또는 serve.bat)로 열어 주세요.', 'err');
+      if (!quiet) toast('기본 수족관 파일을 불러오지 못했습니다. 인터넷 연결을 확인하고 https://allfwjob.github.io/aquarium/ 에서 열어 주세요.', 'err');
       return false;
     }
   }
@@ -1202,12 +1202,32 @@ window.addEventListener('appinstalled', () => {
   toast('설치했습니다. 다음부터는 바탕화면의 ‘수족관 관리자’ 아이콘으로 여세요.');
 });
 $('#installBtn').onclick = async () => {
-  if (!installEv) return;
+  if (!installEv) { iconHelp(); return; }
   installEv.prompt();
   try { await installEv.userChoice; } catch (e) { /* 닫음 */ }
   installEv = null; $('#installBtn').hidden = true;
 };
-if ('serviceWorker' in navigator && !BRIDGE) navigator.serviceWorker.register('sw.js').catch(e => console.warn('sw', e));
+// 이미 설치되어 있으면(설치 안내가 오지 않음) 바탕화면 아이콘을 다시 만드는 법을 알려 준다(웹 앱은 아이콘을 직접 만들 수 없다, 2026-12-11)
+const OFFICIAL = /\.github\.io$/.test(location.hostname);
+const STANDALONE = matchMedia('(display-mode: standalone)').matches;
+if (OFFICIAL && !STANDALONE) {
+  setTimeout(() => { if (!installEv) { const b = $('#installBtn'); b.lastChild.textContent = '바탕화면 아이콘'; b.title = '바탕화면 아이콘을 다시 만드는 법'; b.hidden = false; } }, 2500);
+}
+function iconHelp() {
+  openSheet(`<div class="sh-head"><span class="sh-icon">${ic('down')}</span>
+    <div><h2>수족관 관리자는 이미 이 PC에 설치되어 있습니다</h2>
+    <p>바탕화면 아이콘을 지웠다면 아래처럼 다시 만들 수 있습니다.</p></div></div>
+    <div class="sh-body"><ol class="howto">
+      <li>화면 왼쪽 아래 <b>시작</b> 단추를 누르고 <b>‘수족관 관리자’</b>를 찾습니다(‘Chrome 앱’ 폴더 안에 있을 수도 있습니다).</li>
+      <li>그 아이콘을 <b>바탕화면으로 끌어다 놓습니다.</b></li>
+    </ol><p class="fine">주소창 오른쪽의 ‘앱에서 열기’ 단추로도 바로 열 수 있습니다.</p></div>
+    <div class="sh-foot"><button class="btn primary" data-act="close">확인</button></div>`, 'mid');
+}
+if (!OFFICIAL || BRIDGE) {
+  // 배포 주소가 아니면(PC 시험 다리, 예전 개발용 serve.bat 주소) 설치하지 않고, 예전에 남은 설치용 저장(오래된 앱 화면)을 지운다
+  navigator.serviceWorker?.getRegistrations().then(rs => rs.forEach(r => r.unregister())).catch(() => {});
+  window.caches?.keys().then(ks => ks.forEach(k => caches.delete(k))).catch(() => {});
+} else if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.warn('sw', e));
 
 /* ── 시작 ───────────────────────────────────────────── */
 setDark(PREF.get('aquaTheme', 'light') === 'dark');
@@ -1227,5 +1247,5 @@ renderAll();
   await autoConnect();
 })();
 // 시험용(개발자 도구): window.aq.link.info() 등
-window.aq = { S, get link() { return link; }, connectSheet, nameLabel, updateBase, DB, PREF };
+window.aq = { S, get link() { return link; }, connectSheet, nameLabel, updateBase, DB, PREF, iconHelp };
 void LinkError;

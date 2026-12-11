@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>수족관 관리자</title>
-<link rel="manifest" href="manifest.webmanifest">
+<script>
+  /* 설치(PWA)는 배포 주소에서만(2026-12-11: 개발용 serve.bat 주소에서도 설치되어 앱이 둘이 되고 보관함도 따로였다) */
+  if (/\.github\.io$/.test(location.hostname)) { const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; document.head.appendChild(l); }
+</script>
 <meta name="theme-color" content="#0c8c88">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
@@ -12,7 +15,8 @@
 </head>
 <body>
 <!-- 수족관 관리자(PC 앱) v1 (2026-12-07): 데모 ui_mockup/pc-app-v1 화면 그대로, 실제 연결(Web Serial, link.js).
-     Chrome/Edge에서 https 또는 http://localhost 로 연다(serve.bat). 보관함은 이 브라우저에 저장(IndexedDB). -->
+     배포 사이트 https://allfwjob.github.io/aquarium/ 에서 Chrome/Edge로 연다(2026-12-11 사용자: 개발용 serve.bat 없앰, PC 시험은 tools/link_host bridge).
+     보관함은 이 브라우저에 저장(IndexedDB). -->
 <header class="top">
   <div class="brand">
     <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2.5 12c2.6-3.6 7.4-5.1 11.6-3.1L18.6 6v12l-4.5-2.9C9.9 17.1 5.1 15.6 2.5 12z" fill="#fff"/><circle cx="7.2" cy="11.2" r="1" fill="#0b6f6c"/></svg></span>

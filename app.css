@@ -523,3 +523,7 @@ select.sel { font: inherit; height: 32px; border-radius: 8px; border: 1px solid 
 .dm-note b { color: #fff; }
 body.shot #demo { display: none; }
 body.shot *, body.shot *::before, body.shot *::after { animation: none !important; transition: none !important; }
+/* 바탕화면 아이콘 다시 만들기 안내(2026-12-11) */
+.howto { margin: 0; padding-left: 22px; display: grid; gap: 10px; font-size: 14px; line-height: 1.55; }
+.howto li::marker { color: var(--accent); font-weight: 700; }
+.howto + .fine { margin: 14px 0 0; }

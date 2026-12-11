@@ -3,6 +3,7 @@
   "short_name": "수족관 관리자",
   "description": "HANNA 수족관 시계에 수족관을 넣고 빼는 프로그램",
   "lang": "ko",
+  "id": "/aquarium/",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
