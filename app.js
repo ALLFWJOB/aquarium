@@ -1300,7 +1300,7 @@ function iconHelp() {
     <p>수족관 관리자는 이미 이 PC에 설치되어 있습니다. 바탕화면 아이콘은 <b>설치할 때만</b> 만들어지므로(브라우저가 정한 규칙), 한 번 지우고 다시 설치하면 바로 생깁니다. 1분이면 됩니다.</p></div></div>
     <div class="sh-body"><ol class="howto">
       <li>${inApp ? '이 창' : '수족관 관리자 앱 창(주소창 오른쪽 ‘앱에서 열기’ 단추나 시작 메뉴로 엶)'} <b>오른쪽 위 ⋮ (점 세 개)</b>를 누르고 <b>‘수족관 관리자 제거’</b>를 누릅니다.</li>
-      <li>확인 창에서 <b>‘데이터도 삭제’는 체크하지 말고</b> ‘제거’를 누릅니다. (보관함이 그대로 남습니다)</li>
+      <li>확인 창에서 <b>‘데이터도 삭제’는 체크하지 말고</b> ‘제거’를 누릅니다.<span class="note">보관함이 그대로 남습니다.</span></li>
       <li>Chrome에서 <b>allfwjob.github.io/aquarium</b>을 다시 열고 오른쪽 위 <b>‘앱 설치’</b> → ‘설치’를 누르면 바탕화면에 아이콘이 바로 생깁니다.</li>
     </ol><p class="fine">Edge는 ⋯ 단추 → 앱 → ‘앱 관리’에서 제거한 뒤 같은 방법으로 설치합니다. 지운 수족관 중 기본 4개는 다시 설치하면 저절로 받아집니다.</p></div>
     <div class="sh-foot"><button class="btn primary" data-act="close">확인</button></div>`, 'mid');
