@@ -78,6 +78,8 @@ export class Link {
   }
   remove(theme) { return this.call('delete', { theme }, 15000); }
   restart() { return this.call('restart'); }
+  // 시간 맞추기(2026-12-14): t = { y, mo, d, h, mi, s }(PC 지역 시간). 답의 diff = 맞추기 전 단말기 - PC(초)
+  setTime(t) { return this.call('time', t); }
   /*
    * 수족관 보내기. pkg = { id, files: [{ path, size, crc32, data(Uint8Array) }] }, onProgress(보낸 바이트, 전체).
    * 도중에 실패하면 abort를 보내 단말기가 받던 폴더를 지우게 한다(단말기의 다른 수족관은 그대로).

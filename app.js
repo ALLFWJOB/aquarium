@@ -31,6 +31,7 @@ const ICON = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8h.01"/>',
   usb: '<path d="M12 21V8M12 3l-2.5 3.5h5zM12 16l-4.5-2.5V10M12 13.5l4.5-2V9"/><circle cx="7.5" cy="9" r="1.3"/><rect x="15.3" y="7.2" width="2.4" height="2.4" rx=".4"/>',
   refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   chip: '<rect x="6.5" y="6.5" width="11" height="11" rx="2"/><path d="M9.5 3.5v3M14.5 3.5v3M9.5 17.5v3M14.5 17.5v3M3.5 9.5h3M3.5 14.5h3M17.5 9.5h3M17.5 14.5h3"/>',
   box: '<path d="M4 8l8-4.5L20 8v8l-8 4.5L4 16z"/><path d="M4 8l8 4.5L20 8M12 12.5v8"/>',
   down: '<path d="M12 4v11M7 10l5 5 5-5M5 19.5h14"/>',
@@ -80,6 +81,7 @@ const S = {
   devImg: new Map(),                 // 단말기에만 있는 수족관의 카드 그림
   job: null,                         // { kind:'theme'|'del'|'switch', id, stage, pct, err }
   sort: 'recent', q: '',
+  time: null,                        // 시간 맞추기: { busy, at(Date), diff(초), old(단말기가 명령을 모름) }
 };
 const on = () => S.conn === 'on' && !!S.dev;
 const busy = () => !!S.job && S.job.stage !== 'error';
@@ -325,10 +327,54 @@ function lcdOverlay(kind, a = {}) {
 /* ── 머리: 연결 상태 ─────────────────────────────────── */
 function renderConn() {
   const el = $('#conn');
-  if (on()) el.innerHTML = `<span class="connpill"><span class="dot"></span><b>단말기 연결됨</b></span>`;
-  else if (S.conn === 'connecting') el.innerHTML = `<span class="connpill"><span class="spin"></span>단말기 정보 읽는 중…</span>`;
-  else if (S.conn === 'reboot') el.innerHTML = `<span class="connpill"><span class="spin"></span>단말기 다시 연결 중…</span>`;
-  else el.innerHTML = `<button class="btn primary" data-act="connect">${ic('usb')}단말기 연결</button>`;
+  // 시간 맞추기 단추(2026-12-14): 연결 단추 왼쪽, 연결된 동안만 누를 수 있음
+  const t = S.time || {};
+  const tTitle = !on() ? '단말기를 연결하면 단말기 시간을 이 PC 시간으로 맞출 수 있습니다'
+    : t.old ? '단말기 소프트웨어를 업데이트하면 쓸 수 있습니다'
+    : t.at ? `단말기 시간을 이 PC 시간으로 맞춥니다 (마지막: ${clockText(t.at)})` : '단말기 시간을 이 PC 시간으로 맞춥니다';
+  const tb = `<button class="btn sm ghost timebtn" data-act="synctime" title="${tTitle}"${on() && !t.busy && !t.old ? '' : ' disabled'}>${t.busy ? '<span class="spin"></span>' : ic('clock')}시간 맞추기</button>`;
+  el.innerHTML = tb;
+  if (on()) el.innerHTML += `<span class="connpill"><span class="dot"></span><b>단말기 연결됨</b></span>`;
+  else if (S.conn === 'connecting') el.innerHTML += `<span class="connpill"><span class="spin"></span>단말기 정보 읽는 중…</span>`;
+  else if (S.conn === 'reboot') el.innerHTML += `<span class="connpill"><span class="spin"></span>단말기 다시 연결 중…</span>`;
+  else el.innerHTML += `<button class="btn primary" data-act="connect">${ic('usb')}단말기 연결</button>`;
+}
+const clockText = d => d.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+function diffText(s) {
+  const a = Math.abs(s), h = Math.floor(a / 3600), m = Math.floor(a % 3600 / 60), sec = a % 60;
+  const t = h ? `${h}시간${m ? ` ${m}분` : ''}` : m ? `${m}분${sec ? ` ${sec}초` : ''}` : `${sec}초`;
+  return `단말기가 ${t} ${s > 0 ? '빨랐음' : '늦었음'}`;
+}
+/*
+ * 시간 맞추기(2026-12-14 사용자): 연결되면 저절로(auto), 머리의 '시간 맞추기' 단추로 다시.
+ * PC 시각을 초가 바뀌는 순간에 보내 1초 안으로 맞춘다. 저절로 맞출 때는 2초 넘게 달랐을 때만 알린다.
+ */
+async function syncTime(auto) {
+  if (!on() || !link || (S.time && S.time.busy)) return;
+  if (busy()) { if (!auto) toast('주고받는 중입니다. 끝난 뒤 다시 눌러 주세요.', 'info'); return; }
+  const l = link;
+  S.time = { ...(S.time || {}), busy: true }; renderConn();
+  try {
+    await new Promise(r => setTimeout(r, 1000 - (Date.now() % 1000)));
+    if (link !== l) return;
+    const d = new Date();
+    const r = await l.setTime({ y: d.getFullYear(), mo: d.getMonth() + 1, d: d.getDate(), h: d.getHours(), mi: d.getMinutes(), s: d.getSeconds() });
+    S.time = { at: d, diff: r.diff };
+    const off = typeof r.diff === 'number' ? Math.abs(r.diff) : 0;
+    if (!auto) toast(`단말기 시간을 PC 시간(${clockText(d)})으로 맞췄습니다.${off >= 1 ? ` ${diffText(r.diff)}.` : ''}`);
+    else if (off >= 2) toast(`단말기 시간을 PC 시간에 맞췄습니다. ${diffText(r.diff)}.`, 'info');
+  } catch (e) {
+    if (e.code === 'unknown_cmd') {
+      S.time = { old: true };
+      if (!auto) toast('이 단말기 소프트웨어는 시간 맞추기를 하지 못합니다. 단말기 소프트웨어를 업데이트해 주세요.', 'err');
+    } else {
+      S.time = { ...(S.time || {}), busy: false };
+      if (e.code !== 'disconnected') toast(`단말기 시간을 맞추지 못했습니다. ${e.code === 'bad_time' ? 'PC의 날짜·시간 설정을 확인해 주세요' : errText(e)}`, 'err', ['다시 맞추기', () => syncTime(false)]);
+    }
+  } finally {
+    if (S.time) S.time.busy = false;
+    renderConn();
+  }
 }
 
 /* ── 보관함 ─────────────────────────────────────────── */
@@ -919,7 +965,8 @@ async function openBridge() {
     await link.open();
     S.dev = { fw: link.hello.fw, engines: link.hello.engines || [], themes: [], cur: '', free: 0, settings: false };
     await refreshDev();
-    S.conn = 'on'; renderAll();
+    S.conn = 'on'; S.time = null; renderAll();
+    syncTime(true);
   } catch (e) { S.conn = 'off'; renderAll(); toast(`시험 연결 실패: ${errText(e)}`, 'err'); }
 }
 /*
@@ -1018,9 +1065,10 @@ async function openPort(p) {
     await link.open();
     S.dev = { fw: link.hello.fw, engines: link.hello.engines || [], themes: [], cur: '', free: 0, settings: false };
     await refreshDev();
-    S.conn = 'on'; wantRestart = false;
+    S.conn = 'on'; wantRestart = false; S.time = null;
     PREF.set('lastPort', true);
     renderAll();
+    syncTime(true);         // 연결되면 늘 PC 시간을 단말기에(2026-12-14)
     return 'ok';
   } catch (e) {
     console.warn('hello failed', e);
@@ -1135,6 +1183,7 @@ document.addEventListener('click', e => {
     const id = a.dataset.id;
     switch (a.dataset.act) {
       case 'connect': connectFlow(); break;
+      case 'synctime': syncTime(false); break;
       case 'disconnect': disconnect(); break;
       case 'send': closeSheet(); askSend(id); break;
       case 'view': askView(id); break;
