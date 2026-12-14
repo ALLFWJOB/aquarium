@@ -950,6 +950,7 @@ async function handleFiles(files) {
 /* ── 연결(Web Serial) ───────────────────────────────── */
 const ESP_VID = 0x303a;
 let port = null, link = null, reader = null, writer = null, wantRestart = false;
+let readTask = null, closing = Promise.resolve(), lastOpenErr = '';     // 닫기가 끝나기 전에 다시 열지 않게, 마지막 열기 오류(실패 창 '자세히')
 // PC 시험(tools/link_host/bridge.mjs): ?bridge=1 이면 단말기 대신 PC 시험 프로그램과 HTTP로 말한다
 const BRIDGE = new URLSearchParams(location.search).has('bridge');
 async function openBridge() {
@@ -988,7 +989,7 @@ async function connectFlow() {
   connectSheet('guide');
 }
 const CONNECT_ERR = {
-  busy: ['단말기를 열지 못했습니다', '수족관 관리자가 다른 창(탭)에도 열려 있거나, 시리얼 모니터 같은 프로그램이 단말기를 쓰고 있습니다. 그 창이나 프로그램을 닫고 다시 연결해 주세요.'],
+  busy: ['단말기를 열지 못했습니다', '수족관 관리자가 다른 창(탭)이나 다른 브라우저(Chrome·Edge)에도 열려 있거나, 시리얼 모니터 같은 프로그램이 단말기를 쓰고 있습니다. 그 창이나 프로그램을 모두 닫고 다시 연결해 주세요. 그래도 안 되면 케이블을 뺐다가 다시 꽂아 주세요.'],
   nohello: ['단말기가 답하지 않습니다', '단말기가 평소처럼 켜져 있는지(USB 메모리 업데이트 화면이 아닌지) 보고, 케이블을 뺐다가 다시 꽂아 주세요.'],
   notfound: ['단말기를 고르지 않았습니다', '목록이 비어 있었다면 케이블이 충전 전용이 아닌지, 단말기가 켜져 있는지 보고 다시 찾아 주세요.'],
 };
@@ -1011,7 +1012,7 @@ function connectSheet(state) {
   } else if (state === 'guide' || CONNECT_ERR[state]) {
     head = ['usb', '', '단말기 연결', 'USB 케이블로 단말기와 PC를 이어 주세요.'];
     const er = CONNECT_ERR[state];
-    body = `${art}${steps}${er ? `<div class="result no">${ic('alert')}<div>${er[0]}<span>${er[1]}</span></div></div>` : ''}`;
+    body = `${art}${steps}${er ? `<div class="result no">${ic('alert')}<div>${er[0]}<span>${er[1]}</span>${lastOpenErr ? `<small class="cn-detail">자세히: ${esc(lastOpenErr)}</small>` : ''}</div></div>` : ''}`;
     foot = `<button class="btn" data-act="close">취소</button><button class="btn primary" id="cnFind">${ic('usb')}${er ? '다시 찾기' : '단말기 찾기'}</button>`;
   } else if (state === 'picking') {
     head = ['usb', '', '브라우저 위쪽 창에서 단말기를 고르세요', '‘HANNA Aquarium Clock’을 고르고 ‘연결’을 누르면 됩니다.'];
@@ -1048,21 +1049,31 @@ async function pickPort() {
 // 결과: 'ok' | 'busy'(다른 창·프로그램이 쓰는 중) | 'nohello'(답 없음)
 async function openPort(p) {
   S.conn = 'connecting'; renderAll();
+  await closing;            // 앞의 연결을 닫는 중이면 다 닫힌 뒤에
+  lastOpenErr = '';
   let opened = false;
   // 앞의 창을 막 닫았으면 Windows가 COM 포트를 놓기까지 잠깐 걸린다: 몇 번 다시 해 본다
-  for (let i = 0; i < 5 && !opened; i++) {
+  for (let i = 0; i < 6 && !opened; i++) {
     try { await p.open({ baudRate: 115200, bufferSize: 65536 }); opened = true; }   // 가상 COM 포트(USB)는 속도를 무시한다
-    catch (e) { if (e.name === 'InvalidStateError') { try { await p.close(); } catch (e2) { /* 없음 */ } } await new Promise(r => setTimeout(r, 400)); }
+    catch (e) {
+      lastOpenErr = `${e.name}: ${e.message}`; console.warn('serial open', i, lastOpenErr);
+      // 이 창이 이미 열어 둔 채(앞의 닫기가 안 됨): 닫고 다시
+      if (e.name === 'InvalidStateError') { try { await p.close(); } catch (e2) { console.warn('serial close', e2.name, e2.message); } }
+      await new Promise(r => setTimeout(r, 400 + i * 150));
+    }
   }
   if (!opened) { S.conn = 'off'; renderAll(); return 'busy'; }
   port = p;
-  writer = p.writable.getWriter();
+  const wr = writer = p.writable.getWriter();
   const enc = new TextEncoder();
   let chain = Promise.resolve();
-  link = new Link({ write: text => (chain = chain.then(() => writer.write(enc.encode(text)))), close: async () => {} });
-  readLoop(p, link);
+  link = new Link({ write: text => (chain = chain.then(() => wr.write(enc.encode(text)))), close: async () => {} });
+  readTask = readLoop(p, link);
   try {
-    await link.open();
+    // 단말기에 남은 반 줄(앞의 연결이 보내다 끊김)을 끝내고, 그 답(bad_json)은 흘려보낸 뒤 hello. 답이 없으면 한 번 더(2026-12-14)
+    await link.t.write('\n');
+    await new Promise(r => setTimeout(r, 150));
+    try { await link.open(); } catch (e) { if (e.code !== 'timeout' && e.code !== 'bad_json') throw e; console.warn('hello again', e.code); await link.open(); }
     S.dev = { fw: link.hello.fw, engines: link.hello.engines || [], themes: [], cur: '', free: 0, settings: false };
     await refreshDev();
     S.conn = 'on'; wantRestart = false; S.time = null;
@@ -1072,6 +1083,7 @@ async function openPort(p) {
     return 'ok';
   } catch (e) {
     console.warn('hello failed', e);
+    lastOpenErr = `hello: ${e.code || e.name}${e.detail ? ` ${e.detail}` : ''}`;
     await closePort();
     S.conn = 'off'; renderAll();
     return 'nohello';
@@ -1081,26 +1093,40 @@ async function readLoop(p, l) {
   const dec = new TextDecoder();
   let buf = '';
   while (p.readable && l === link) {
+    let rd = null;      // 이 고리의 것으로 풀기(closePort가 전역 reader를 비워도 잠금이 남지 않게)
     try {
-      reader = p.readable.getReader();
+      rd = reader = p.readable.getReader();
       for (;;) {
-        const { value, done } = await reader.read();
+        const { value, done } = await rd.read();
         if (done) break;
         buf += dec.decode(value, { stream: true });
         let i;
         while ((i = buf.indexOf('\n')) >= 0) { l.feed(buf.slice(0, i)); buf = buf.slice(i + 1); }
       }
-    } catch (e) { /* 케이블 빠짐 등 */ break; } finally { try { reader.releaseLock(); } catch (e) { /* 이미 */ } }
+    } catch (e) { /* 케이블 빠짐 등 */ break; } finally { try { rd?.releaseLock(); } catch (e) { /* 이미 */ } }
   }
   if (l === link) lostLink();
 }
-async function closePort() {
+// 포트는 읽기·쓰기 잠금이 다 풀린 뒤에만 닫힌다(잠긴 채 close()는 거절되고 포트가 열린 채 남아 다음 연결이 늘 실패, 2026-12-14)
+function closePort() {
   const p = port; port = null;
   const l = link; link = null;
-  if (l) { l.lost(); try { await l.t.close(); } catch (e) { /* 없음 */ } }
-  try { await reader?.cancel(); } catch (e) { /* 없음 */ }
-  try { writer?.releaseLock(); } catch (e) { /* 없음 */ }
-  try { await p?.close(); } catch (e) { /* 이미 닫힘 */ }
+  const rd = reader, wr = writer, task = readTask;
+  reader = null; writer = null; readTask = null;
+  closing = (async () => {
+    if (l) { l.lost(); try { await l.t.close(); } catch (e) { /* 없음 */ } }
+    try { await rd?.cancel(); } catch (e) { /* 없음 */ }
+    if (task) await Promise.race([task, new Promise(r => setTimeout(r, 1000))]);
+    try { wr?.releaseLock(); } catch (e) { /* 없음 */ }
+    for (let i = 0; p && i < 3; i++) {
+      try { await p.close(); break; } catch (e) {
+        if (e.name === 'InvalidStateError' && !p.readable && !p.writable) break;      // 이미 닫힘
+        console.warn('serial close', i, e.name, e.message);
+        await new Promise(r => setTimeout(r, 200));
+      }
+    }
+  })();
+  return closing;
 }
 async function lostLink() {
   await closePort();
@@ -1262,14 +1288,21 @@ const STANDALONE = matchMedia('(display-mode: standalone)').matches;
 if (OFFICIAL && !STANDALONE) {
   setTimeout(() => { if (!installEv) { const b = $('#installBtn'); b.lastChild.textContent = '바탕화면 아이콘'; b.title = '바탕화면 아이콘을 다시 만드는 법'; b.hidden = false; } }, 2500);
 }
+/*
+ * 바탕화면 아이콘(2026-12-14 사용자: 아이콘을 지운 뒤 시작 메뉴에서 끌어다 놓기는 실제로 안 됨, 모르는 사람은 못 함).
+ * 웹 앱은 브라우저 보안 때문에 바탕화면에 아이콘을 직접 만들 수 없고, 설치할 때만 브라우저가 만든다 → 지우고 다시 설치(아이콘이 바로 생김).
+ * 보관함(이 브라우저에 저장)은 '데이터도 삭제'를 고르지 않으면 그대로, 골라도 기본 수족관 4개는 다시 받는다.
+ */
 function iconHelp() {
+  const inApp = matchMedia('(display-mode: standalone)').matches;
   openSheet(`<div class="sh-head"><span class="sh-icon">${ic('down')}</span>
-    <div><h2>수족관 관리자는 이미 이 PC에 설치되어 있습니다</h2>
-    <p>바탕화면 아이콘을 지웠다면 아래처럼 다시 만들 수 있습니다.</p></div></div>
+    <div><h2>바탕화면 아이콘 다시 만들기</h2>
+    <p>수족관 관리자는 이미 이 PC에 설치되어 있습니다. 바탕화면 아이콘은 <b>설치할 때만</b> 만들어지므로(브라우저가 정한 규칙), 한 번 지우고 다시 설치하면 바로 생깁니다. 1분이면 됩니다.</p></div></div>
     <div class="sh-body"><ol class="howto">
-      <li>화면 왼쪽 아래 <b>시작</b> 단추를 누르고 <b>‘수족관 관리자’</b>를 찾습니다(‘Chrome 앱’ 폴더 안에 있을 수도 있습니다).</li>
-      <li>그 아이콘을 <b>바탕화면으로 끌어다 놓습니다.</b></li>
-    </ol><p class="fine">주소창 오른쪽의 ‘앱에서 열기’ 단추로도 바로 열 수 있습니다.</p></div>
+      <li>${inApp ? '이 창' : '수족관 관리자 앱 창(주소창 오른쪽 ‘앱에서 열기’ 단추나 시작 메뉴로 엶)'} <b>오른쪽 위 ⋮ (점 세 개)</b>를 누르고 <b>‘수족관 관리자 제거’</b>를 누릅니다.</li>
+      <li>확인 창에서 <b>‘데이터도 삭제’는 체크하지 말고</b> ‘제거’를 누릅니다. (보관함이 그대로 남습니다)</li>
+      <li>Chrome에서 <b>allfwjob.github.io/aquarium</b>을 다시 열고 오른쪽 위 <b>‘앱 설치’</b> → ‘설치’를 누르면 바탕화면에 아이콘이 바로 생깁니다.</li>
+    </ol><p class="fine">Edge는 ⋯ 단추 → 앱 → ‘앱 관리’에서 제거한 뒤 같은 방법으로 설치합니다. 지운 수족관 중 기본 4개는 다시 설치하면 저절로 받아집니다.</p></div>
     <div class="sh-foot"><button class="btn primary" data-act="close">확인</button></div>`, 'mid');
 }
 if (!OFFICIAL || BRIDGE) {
